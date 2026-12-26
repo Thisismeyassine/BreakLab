@@ -228,6 +228,12 @@ function controller(lab: Lab, role: Role) {
       timer = setTimeout(flush, 300);
     else flush();
   }
+  function revealHint() {
+    if (state.busy) return;
+    const hints = state.progress.hints;
+    if (hints[role] >= 3) return;
+    update({ hints: { ...hints, [role]: hints[role] + 1 } });
+  }
   function external(event: StorageEvent) {
     if ((event.key === k || event.key === null) && read(k) !== baseline)
       conflict();
@@ -288,6 +294,7 @@ function controller(lab: Lab, role: Role) {
     subscribe,
     snapshot: () => state,
     update,
+    revealHint,
     stop,
     reset,
     resolve,

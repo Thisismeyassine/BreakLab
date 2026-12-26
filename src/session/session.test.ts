@@ -169,6 +169,76 @@ test("another tab cannot overwrite a draft without resolution", () => {
   expect(s.result.current.progress.source).toBe("theirs");
   s.unmount();
 });
+test("hints cannot cancel a delayed run and work once it settles", async () => {
+  const s = renderHook(() => useSession(cart, "developer"));
+  let finish!: (value: boolean) => void;
+  let run!: Promise<boolean | undefined>;
+  let signal!: AbortSignal;
+  act(() => {
+    run = s.result.current.operate(
+      (_, jobSignal) => {
+        signal = jobSignal;
+        return new Promise<boolean>((resolve) => {
+          finish = resolve;
+        });
+      },
+      (passed, p) => ({ earned: { ...p.earned, developer: passed } }),
+    );
+  });
+  expect(s.result.current.busy).toBe(true);
+  act(() => s.result.current.revealHint());
+  expect(s.result.current.busy).toBe(true);
+  expect(signal.aborted).toBe(false);
+  expect(s.result.current.progress.hints.developer).toBe(0);
+  expect(load(cart).hints.developer).toBe(0);
+
+  await act(async () => {
+    finish(true);
+    expect(await run).toBe(true);
+  });
+  expect(s.result.current.busy).toBe(false);
+  expect(s.result.current.progress.earned.developer).toBe(true);
+  act(() => s.result.current.revealHint());
+  expect(s.result.current.progress.hints.developer).toBe(1);
+  expect(load(cart).hints.developer).toBe(1);
+  expect(s.result.current.progress.earned.developer).toBe(true);
+  act(() => {
+    for (let i = 0; i < 3; i++) s.result.current.revealHint();
+  });
+  expect(load(cart).hints.developer).toBe(3);
+  s.unmount();
+});
+
+test.each(["stop", "reset"] as const)(
+  "%s still cancels a delayed run and ignores late success",
+  async (cancel) => {
+    const s = renderHook(() => useSession(cart, "developer"));
+    let finish!: (value: boolean) => void;
+    let run!: Promise<boolean | undefined>;
+    let signal!: AbortSignal;
+    act(() => {
+      run = s.result.current.operate(
+        (_, jobSignal) => {
+          signal = jobSignal;
+          return new Promise<boolean>((resolve) => {
+            finish = resolve;
+          });
+        },
+        (passed, p) => ({ earned: { ...p.earned, developer: passed } }),
+      );
+    });
+    act(() => s.result.current[cancel]());
+    expect(signal.aborted).toBe(true);
+    expect(s.result.current.busy).toBe(false);
+    await act(async () => {
+      finish(true);
+      expect(await run).toBeUndefined();
+    });
+    expect(load(cart).earned.developer).toBe(false);
+    s.unmount();
+  },
+);
+
 test("editing aborts outstanding work and ignores late success", async () => {
   const s = renderHook(() => useSession(cart, "developer"));
   let aborted = false;
